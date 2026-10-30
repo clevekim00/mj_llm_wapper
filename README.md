@@ -50,6 +50,15 @@ MJ_HUB_RUNTIME=ollama cargo run -- serve
 
 Python 비교 embedding 서비스는 `MJ_EMBEDDING_URL`을 지정할 때만 사용합니다. [기존 reference 안내](docs/embeddinggemma-2.md).
 
+## 추천 공개 모델 후보
+
+[전체 후보와 선정 근거](docs/recommended-open-models.md) · [기계 판독 레지스트리](catalog/recommended-models.json)
+
+- [GLM-5.1](docs/glm-5.1.md): MIT, 코드 생성·장시간 에이전트용 서버/API 평가 후보. 현재 런타임 미연동.
+- [EmbeddingGemma 2](docs/embeddinggemma-2.md): Apache-2.0, 로컬 검색·RAG용 임베딩 후보. 기존 텍스트 연동을 활용하며 멀티모달은 후속 평가 대상.
+
+후보 목록과 현재 런타임의 설치·메모리 기반 추천 목록은 별도로 관리합니다.
+
 ## 사용자 문서
 
 아래 링크는 HTML 소스가 아니라 GitHub Pages 문서 화면을 엽니다. 각 페이지 위에서 한국어, English, 日本語, Esperanto로 전환할 수 있습니다.

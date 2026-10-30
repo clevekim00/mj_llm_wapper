@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "purpose": "공개 모델 조사·추천 후보 레지스트리. 실행·자동 설치 카탈로그와 별도이며 앱에서 자동 로드하지 않음.",
+  "models": [
+    {
+      "id": "glm-5.1",
+      "display_name": "Z.ai GLM-5.1",
+      "model_id": "zai-org/GLM-5.1",
+      "role": "generation",
+      "license": "MIT",
+      "recommendation": "server-or-api-candidate",
+      "project_support": "not-integrated",
+      "auto_install": false,
+      "reviewed_at": "2026-10-25",
+      "report": "docs/glm-5.1.md",
+      "sources": [
+        "https://huggingface.co/zai-org/GLM-5.1",
+        "https://docs.z.ai/guides/llm/glm-5.1"
+      ],
+      "notes": "코딩·장시간 에이전트용. 대형 GPU 서버 또는 외부 API 평가 후보. 현재 mj-llm/Ollama 설치 카탈로그에는 등록하지 않음."
+    },
+    {
+      "id": "embeddinggemma-2",
+      "display_name": "Google EmbeddingGemma 2",
+      "model_id": "google/embeddinggemma-2",
+      "role": "embeddings",
+      "license": "Apache-2.0",
+      "recommendation": "local-search-candidate",
+      "project_support": "experimental-text-embeddings",
+      "auto_install": false,
+      "reviewed_at": "2026-10-25",
+      "report": "docs/embeddinggemma-2.md",
+      "sources": [
+        "https://huggingface.co/google/embeddinggemma-2",
+        "https://ai.google.dev/gemma/docs/embeddinggemma/model_card_2"
+      ],
+      "notes": "기존 mj-llm 설치 카탈로그에 있음. 현재 게이트웨이는 텍스트·768차원만 연결. 멀티모달 API와 전체 RAG는 후속 평가 대상."
+    }
+  ]
+}

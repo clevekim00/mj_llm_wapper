@@ -4,6 +4,52 @@
 [모델 카드](https://huggingface.co/google/embeddinggemma-2),
 [라이브러리 요구사항·접두어 설정](https://huggingface.co/google/embeddinggemma-2/blob/main/config_sentence_transformers.json).
 
+## 2026-10-25 재조사 및 추천 후보 등록
+
+정식 명칭은 **EmbeddingGemma 2**(`google/embeddinggemma-2`)다.
+Google의 출시 발표일은 **2026-10-06**이며 라이선스는 **Apache-2.0**이다.
+Gemma 2 채팅 모델이나 이전 EmbeddingGemma 300M과 구분한다.
+[추천 공개 모델 목록](recommended-open-models.md)과
+[후보 레지스트리](../catalog/recommended-models.json)에 로컬 검색용 후보로 등록했다.
+
+### 원본 모델과 현재 구현의 차이
+
+원본은 740M(텍스트 270M + 비전 170M + 오디오 300M) 구성으로,
+텍스트·코드·이미지·음성·영상을 공통 벡터 공간에 매핑한다.
+원본 컨텍스트는 8,192토큰, 출력은 768차원이며 512·256·128차원으로 축소할 수 있다.
+축소한 벡터는 다시 정규화하고 검색어·문서 접두어를 구분해야 한다.
+
+현재 기본 실행 경로는 **Rust → mj-llm → LiteRT-LM**이다.
+기존 Python 서비스는 `MJ_EMBEDDING_URL`을 지정할 때 사용하는 비교 reference다.
+아래 Python 안내를 현재 기본 실행 경로로 해석하지 않는다.
+기본 native artifact는 text+vision 440M이며, 게이트웨이가 노출하는 API는
+**텍스트 입력·768차원·최대 8개 문자열**이다. SDK context는 512토큰으로 설정돼 있고,
+원본의 8K 입력이나 멀티모달·가변 차원 기능 전체가 Hub에서 지원되는 것은 아니다.
+현재 설치·실행은 [mj-llm 런타임 안내](mj-llm-runtime.md)를 따른다.
+
+### 성능과 추천 이유
+
+Google의 전체 정밀도 평가에서 multilingual MTEB는 61.36(이전 61.15),
+code MTEB는 78.68(이전 68.76)이다. 코드 점수는 약 14.4% 상대 상승이지만
+다국어 점수는 0.21점 상승이므로 한국어 검색도 크게 개선됐다고 단정하지 않는다.
+768→128차원은 벡터 저장량을 1/6로 줄이지만 품질과의 절충이 있다.
+공식 모델 카드는 128차원을 주로 텍스트 용도로 안내한다.
+
+이 프로젝트에서는 로컬 문서·코드 검색과 RAG의 검색 단계에 추천한다.
+답변 생성은 별도의 생성 모델이 담당한다. 벡터 DB·수집·검색 결과 주입을 포함한
+전체 RAG와 멀티모달 API는 후속 구현·평가 대상이다.
+원본 모델 benchmark와 기존 Python smoke 결과를 native backend의 검증 결과로 대체하지 않는다.
+이번 갱신에서는 실제 가중치 추론·다운로드나 성능 재측정을 하지 않았다.
+
+공식 발표의 최소 메모리 수치는 특정 장치·양자화 조건의 측정이다.
+Python float32 또는 현재 native artifact에 그대로 적용하지 않고 실제 peak RAM을 측정해야 한다.
+
+추가 출처:
+
+- [Google 출시 발표, 2026-10-06](https://blog.google/innovation-and-ai/technology/developers-tools/embeddinggemma-2/)
+- [Google 공식 모델 카드·평가·차원별 결과](https://ai.google.dev/gemma/docs/embeddinggemma/model_card_2)
+- [공식 가중치·Apache-2.0](https://huggingface.co/google/embeddinggemma-2)
+
 ## 모델 요약
 
 EmbeddingGemma 2는 답변을 생성하는 채팅 모델이 아니라 검색·분류에 사용할 벡터를 만드는 모델이다.
@@ -15,7 +61,7 @@ EmbeddingGemma 2는 답변을 생성하는 채팅 모델이 아니라 검색·�
 검색 질문과 문서는 서로 다른 접두어를 사용한다. 차원을 줄인 뒤에는 다시 정규화해야 한다.
 수치 정밀도는 float32 또는 bfloat16을 사용하며 float16은 피한다.
 
-## 이번 프로젝트의 구현 범위
+## Python reference 서비스의 구현 범위
 
 - Rust 게이트웨이 → 인증된 loopback Python 서비스 → SentenceTransformers 순서로 실행한다.
 - `/v1/embeddings`는 문자열 또는 최대 32개 문자열을 받아 정규화된 벡터를 반환한다.
