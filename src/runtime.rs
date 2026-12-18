@@ -372,15 +372,15 @@ fn ollama_ndjson_events(response: Response, kind: OllamaStreamKind) -> RuntimeEv
     })
 }
 
-fn openai_sse_events(response: Response) -> RuntimeEventStream {
+pub(crate) fn openai_sse_events(response: Response) -> RuntimeEventStream {
     Box::pin(async_stream::stream! {
         let mut upstream = response.bytes_stream();
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         while let Some(chunk) = upstream.next().await {
             let bytes = chunk.map_err(RuntimeError::from_reqwest)?;
-            buffer.push_str(&String::from_utf8_lossy(&bytes));
-            while let Some(position) = buffer.find('\n') {
-                let line = buffer[..position].trim().to_owned();
+            buffer.extend_from_slice(&bytes);
+            while let Some(position) = buffer.iter().position(|b| *b == b'\n') {
+                let line = String::from_utf8_lossy(&buffer[..position]).trim().to_owned();
                 buffer.drain(..=position);
                 if let Some(data) = line.strip_prefix("data:").map(str::trim) {
                     if data == "[DONE]" {
@@ -393,6 +393,7 @@ fn openai_sse_events(response: Response) -> RuntimeEventStream {
                 }
             }
         }
+        let buffer = String::from_utf8_lossy(&buffer);
         if !buffer.trim().is_empty() {
             let data = buffer.trim().strip_prefix("data:").map(str::trim).unwrap_or("");
             if data == "[DONE]" {

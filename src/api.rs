@@ -1,3 +1,4 @@
+use crate::providers::Registry;
 use crate::{
     catalog, device,
     domain::{ApiError, ChatRequest, Conversation},
@@ -7,6 +8,7 @@ use crate::{
     },
     store::{Store, now_epoch_seconds},
 };
+use axum::Extension;
 use axum::{
     Json, Router,
     body::Body,
@@ -38,7 +40,18 @@ pub fn generate_token() -> String {
 }
 
 pub fn router(state: AppState) -> Router {
+    router_with_registry(state, Registry::default())
+}
+pub fn router_with_registry(state: AppState, registry: Registry) -> Router {
     let protected = Router::new()
+        .route(
+            "/api/providers",
+            get(crate::providers::management::list).post(crate::providers::management::change),
+        )
+        .route(
+            "/api/providers/preview",
+            post(crate::providers::management::preview),
+        )
         .route("/api/status", get(status))
         .route("/api/models", get(models))
         .route("/api/models/{model}/install", post(install_model))
@@ -49,11 +62,21 @@ pub fn router(state: AppState) -> Router {
         .route("/api/conversations", get(conversations))
         .route("/api/conversations/{id}", delete(delete_conversation))
         .route("/v1/models", get(openai_models))
+        .layer(Extension(Arc::new(registry)))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
         .route("/", get(index))
         .route("/app.js", get(app_js))
+        .route(
+            "/providers.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/providers.js"),
+                )
+            }),
+        )
         .route("/styles.css", get(styles))
         .route("/manifest.webmanifest", get(manifest))
         .merge(protected)
@@ -129,7 +152,10 @@ async fn models(
     ))
 }
 
-async fn openai_models(State(state): State<AppState>) -> Json<Value> {
+async fn openai_models(
+    Extension(registry): Extension<Arc<Registry>>,
+    State(state): State<AppState>,
+) -> Json<Value> {
     let runtime = state.runtime.status().await;
     let provider = runtime.kind.clone();
     let capabilities = runtime.capabilities.clone();
@@ -155,6 +181,7 @@ async fn openai_models(State(state): State<AppState>) -> Json<Value> {
         data.retain(|row| row["id"] != crate::embeddings::MODEL);
         data.push(crate::embeddings::model_descriptor());
     }
+    data.extend(registry.models());
     Json(json!({"object": "list", "data": data}))
 }
 
@@ -222,7 +249,8 @@ async fn model_details(
         .map_err(runtime_openai_error)
 }
 
-async fn openai_chat_completions(
+pub(crate) async fn openai_chat_completions(
+    Extension(registry): Extension<Arc<Registry>>,
     State(state): State<AppState>,
     Json(mut request): Json<Value>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
@@ -246,33 +274,80 @@ async fn openai_chat_completions(
         .and_then(Value::as_u64)
         .unwrap_or(120_000)
         .clamp(100, 600_000);
-    request.as_object_mut().map(|body| body.remove("metadata"));
+    let route = registry
+        .resolve(&requested_model, &request)
+        .map_err(runtime_openai_error)?;
+    let provider: &dyn crate::providers::ChatProvider =
+        match route.as_ref().and_then(|r| r.cloud.as_ref()) {
+            Some(c) => c,
+            None => &state.runtime,
+        };
+    if let Some(r) = &route {
+        request["model"] = json!(r.model);
+    }
+    request.as_object_mut().unwrap().remove("metadata");
     let started = std::time::Instant::now();
     let completion = tokio::time::timeout(
         std::time::Duration::from_millis(timeout_ms),
-        state.runtime.chat_completion(&request),
+        provider.complete(&request),
     )
     .await
-    .map_err(|_| {
-        runtime_openai_error(RuntimeError {
+    .unwrap_or_else(|_| {
+        Err(RuntimeError {
             code: RuntimeErrorCode::RequestTimeout,
             message: "model runtime request timed out".into(),
         })
-    })?
-    .map_err(runtime_openai_error)?;
+    })
+    .and_then(|result| {
+        if let RuntimeCompletion::Json(body) = &result
+            && !streaming
+        {
+            validate_structured_output(&request, body).map_err(|_| RuntimeError {
+                code: RuntimeErrorCode::StructuredOutputInvalid,
+                message: "Invalid structured output".into(),
+            })?;
+        }
+        Ok(result)
+    });
+    if !streaming && let Some(r) = &route {
+        registry.record(
+            r,
+            started.elapsed().as_millis() as u64,
+            match &completion {
+                Ok(RuntimeCompletion::Json(body)) => Some(body),
+                _ => None,
+            },
+        );
+    }
+    let completion = completion.map_err(runtime_openai_error)?;
     match (streaming, completion) {
         (true, RuntimeCompletion::Stream(stream)) => Ok(openai_stream_response(stream)),
         (false, RuntimeCompletion::Json(mut body)) => {
-            validate_structured_output(&request, &body)?;
-            let details = state.runtime.model_details(&requested_model).await.ok();
+            if let Some(r) = &route
+                && body.is_object()
+            {
+                if !body["mj"].is_object() {
+                    body["mj"] = json!({});
+                }
+                body["mj"]["version"] = json!(r.version);
+            }
+            let identity = provider.identity();
+            let details = provider.details(request["model"].as_str().unwrap()).await;
             enrich_completion(
                 &mut body,
-                state.runtime.as_ref(),
+                identity,
                 &requested_model,
                 details.as_ref(),
                 started.elapsed().as_millis() as u64,
                 structured_mode.as_deref(),
             );
+            if let Some(r) = route
+                && r.base_model.is_some()
+                && body["mj"].is_object()
+            {
+                body["mj"]["base_model"] = json!(r.base_model);
+                body["mj"]["fine_tuned_model"] = json!(r.model);
+            }
             Ok(Json(body).into_response())
         }
         _ => Err(openai_error(
@@ -322,7 +397,7 @@ fn validate_openai_request(request: &Value) -> Result<(), (StatusCode, Json<Valu
 
 fn enrich_completion(
     body: &mut Value,
-    runtime: &dyn ModelRuntime,
+    identity: (&str, String),
     requested_model: &str,
     details: Option<&Value>,
     latency_ms: u64,
@@ -343,8 +418,8 @@ fn enrich_completion(
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
         metadata.extend(json!({
-                "provider": runtime.id(),
-                "endpoint_id": runtime.endpoint_id(),
+                "provider": identity.0,
+                "endpoint_id": identity.1,
                 "requested_model": requested_model,
                 "resolved_model": resolved_model,
                 "model_digest": model_digest,
@@ -684,7 +759,7 @@ mod tests {
         let runtime = crate::runtime::OllamaRuntime::new("http://127.0.0.1:11434".into());
         enrich_completion(
             &mut body,
-            &runtime,
+            (runtime.id(), runtime.endpoint_id()),
             "gemma4",
             Some(&json!({"digest":"sha256:test"})),
             42,

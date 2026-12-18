@@ -16,13 +16,21 @@
 
 <!-- document-body -->
 
+## 로컬 모델과 OpenAI·Gemini를 하나의 대화 API로
+
+앱은 `llm:translator` 같은 이름으로 요청하고, 서버의 `MJ_HUB_ROUTES` 설정에서 모델을 연결합니다. 클라우드 호출은 등록된 별칭과 요청별 외부 전송 허용이 모두 필요합니다. 웹에서 로컬·클라우드 모델을 선택하고, 이미 배포한 파인튜닝 모델을 별칭에 연결할 수 있습니다. 임베딩은 기존 경로를 유지합니다.
+
+[프로젝트 소개](docs/provider-intro.md) · [웹 설정과 curl 예제](docs/provider-guide.md) · [Kotlin · TypeScript · Python · Swift SDK](sdk/README.md)
+
+**공급자 관리**에서 모델 등록과 연결 시험, 버전별 사용량 비교, 이전 버전 복원을 할 수 있습니다. 웹 등록 설정과 통계는 서버 종료 시 사라집니다. 같은 그룹에 등록한 모델은 `llm:auto`로 단가, 평균 응답 시간, 평가 점수 중 하나를 기준으로 선택할 수 있습니다.
+
 ## 프로젝트 개요
 
 MJ Local LLM Hub는 현재 장치의 CPU·메모리·운영체제를 확인하고, 실행 가능한 로컬 LLM과 안전한 설정을 추천하는 Rust 기반 도구입니다. 모델 설치부터 테스트 대화까지 한 흐름으로 연결하고, 특정 엔진에 종속되지 않도록 런타임 어댑터 구조를 사용합니다.
 
 기본 실행 엔진을 [mj-llm](https://github.com/clevekim00/mj-llm)의 내장 LiteRT-LM 어댑터로 전환했습니다. Ollama/Python 서버 없이 **macOS CPU 대화와 텍스트 임베딩**을 실행합니다. 기존 Ollama 어댑터는 `MJ_HUB_RUNTIME=ollama`로 선택할 수 있습니다.
 
-현재는 짧은 대화용 미리보기입니다. 생성 입력은 합계 UTF-8 1024 bytes, context 512 tokens, 출력 최대 32 tokens이며 답변을 완성한 뒤 표시합니다. 토큰별 스트리밍·도구 호출·JSON 강제 출력·모바일 native 실행은 아직 지원하지 않습니다.
+기본 내장 엔진은 짧은 대화용 미리보기입니다. 생성 입력은 합계 UTF-8 1024 bytes, context 512 tokens, 출력 최대 32 tokens이며 답변을 완성한 뒤 표시합니다. 토큰별 스트리밍·도구 호출·JSON 강제 출력·모바일 native 실행은 아직 지원하지 않습니다.
 
 ## 설치와 실행
 

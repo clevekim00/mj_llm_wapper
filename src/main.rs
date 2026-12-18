@@ -1,5 +1,5 @@
 use mj_local_llm_hub::{
-    api::{AppState, generate_token, router},
+    api::{AppState, generate_token, router_with_registry},
     cli::{self, Command},
     embeddings::EmbeddingRuntime,
     runtime::{ModelRuntime, configured_runtime},
@@ -66,7 +66,8 @@ async fn serve(runtime: Arc<dyn ModelRuntime>) -> Result<(), Box<dyn std::error:
     let listener = tokio::net::TcpListener::bind(address).await?;
     info!(%address, "Local LLM Hub MVP started");
     info!("Open http://{address} — API token is injected only into the local page");
-    axum::serve(listener, router(state))
+    let registry = mj_local_llm_hub::providers::Registry::configured(state.runtime.id())?;
+    axum::serve(listener, router_with_registry(state, registry))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
