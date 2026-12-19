@@ -1,9 +1,11 @@
 use super::*;
+#[path = "persistence.rs"]
+mod persistence;
 use axum::{Extension, Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Default, Serialize, Clone)]
+#[derive(Default, Serialize, Deserialize, Clone)]
 struct Usage {
     requests: u64,
     failures: u64,
@@ -14,6 +16,7 @@ struct Usage {
 }
 #[derive(Default)]
 pub(super) struct Console {
+    storage: Option<persistence::Storage>,
     versions: BTreeMap<String, Vec<Route>>,
     usage: BTreeMap<String, Usage>,
 }
@@ -47,7 +50,7 @@ impl Registry {
     pub(super) fn active(&self) -> BTreeMap<String, Route> {
         let mut all = self.0.clone();
         for (id, list) in &self.1.lock().unwrap().versions {
-            if let Some(r) = list.last() {
+            if let Some(r) = list.last().filter(|r| !r.unavailable) {
                 all.insert(id.clone(), r.clone());
             }
         }
@@ -59,15 +62,17 @@ impl Registry {
             return Err("예약된 별칭 또는 환경변수로 등록한 별칭입니다.");
         }
         let mut c = self.1.lock().unwrap();
+        let old = c.versions.get(&id).cloned().unwrap_or_default();
+        let mut next = old.clone();
         match e.action.as_str() {
             "delete" => {
-                let list = c.versions.remove(&id).ok_or("Unknown alias")?;
-                for r in list {
-                    c.usage.remove(&r.version);
+                if old.is_empty() {
+                    return Err("Unknown alias");
                 }
+                next.clear();
             }
             "activate" => {
-                let list = c.versions.get_mut(&id).ok_or("Unknown alias")?;
+                let list = &mut next;
                 let i = list
                     .iter()
                     .position(|r| r.version == e.version)
@@ -108,9 +113,25 @@ impl Registry {
                     })?;
                 let mut r = reg.0.remove(&id).ok_or("Invalid alias")?;
                 r.options = e.options;
-                c.versions.entry(id).or_default().push(r);
+                r.managed_key = r.cloud.is_some()
+                    && (!e.key.is_empty()
+                        || prior.is_some_and(|p| {
+                            p.provider == e.provider && p.managed_key && p.cloud.is_some()
+                        }));
+                next.push(r);
             }
             _ => return Err("Unknown action"),
+        }
+        if let Some(store) = &mut c.storage {
+            store.save(&id, &old, &next)?;
+        }
+        if next.is_empty() {
+            c.versions.remove(&id);
+            for r in old {
+                c.usage.remove(&r.version);
+            }
+        } else {
+            c.versions.insert(id, next);
         }
         Ok(())
     }
@@ -157,7 +178,28 @@ impl Registry {
     }
     pub(crate) fn record(&self, r: &Route, ms: u64, body: Option<&Value>) {
         let mut c = self.1.lock().unwrap();
-        let u = c.usage.entry(r.version.clone()).or_default();
+        let Console {
+            storage,
+            usage,
+            versions,
+        } = &mut *c;
+        if !self
+            .0
+            .values()
+            .chain(versions.values().flatten())
+            .any(|v| v.version == r.version)
+        {
+            return;
+        }
+        let u = usage.entry(r.version.clone()).or_default();
+        Self::update_usage(r, u, ms, body);
+        if let Some(s) = storage
+            && s.record(&r.version, u).is_err()
+        {
+            tracing::error!("Failed to persist provider usage");
+        }
+    }
+    fn update_usage(r: &Route, u: &mut Usage, ms: u64, body: Option<&Value>) {
         u.requests += 1;
         let Some(body) = body else {
             u.failures += 1;
@@ -193,7 +235,7 @@ impl Registry {
     }
 }
 fn row(id: &str, r: &Route, active: bool, locked: bool, c: &Console) -> Value {
-    json!({"id":id,"active":active,"locked":locked,"provider":r.provider,"model":r.model,"base":r.base_model,"version":r.version,"options":r.options,"usage":c.usage.get(&r.version).cloned().unwrap_or_default()})
+    json!({"id":id,"active":active,"unavailable":r.unavailable,"locked":locked,"provider":r.provider,"model":r.model,"base":r.base_model,"version":r.version,"options":r.options,"usage":c.usage.get(&r.version).cloned().unwrap_or_default()})
 }
 pub(crate) async fn list(Extension(reg): Extension<Arc<Registry>>) -> Json<Value> {
     Json(reg.snapshot())

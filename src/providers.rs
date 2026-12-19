@@ -44,13 +44,17 @@ pub struct Registry(
     BTreeMap<String, Route>,
     std::sync::Mutex<management::Console>,
 );
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Route {
+    managed_key: bool,
+    #[serde(skip)]
+    unavailable: bool,
     pub version: String,
     options: management::Options,
     pub provider: String,
     pub model: String,
     pub base_model: Option<String>,
+    #[serde(skip)]
     pub cloud: Option<Cloud>,
 }
 #[derive(Clone)]
@@ -138,6 +142,8 @@ impl Registry {
             })
             .transpose()?;
             let route = Route {
+                managed_key: false,
+                unavailable: false,
                 version: uuid::Uuid::new_v4().to_string(),
                 options: Default::default(),
                 provider: provider.into(),

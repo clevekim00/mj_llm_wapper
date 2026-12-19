@@ -18,7 +18,7 @@ function renderProviders(rows) {
     const tr = document.createElement('tr');
     const values = [
       [row.id,row.provider,row.model].join('\n'),
-      (row.active?'사용 중':'보관')+' · '+row.version.slice(0,8)+(row.locked?' · 환경변수':''),
+      (row.unavailable?'키 또는 엔진 확인':row.active?'사용 중':'보관')+' · '+row.version.slice(0,8)+(row.locked?' · 환경변수':''),
       [o.group||'—',o.dataset||'—','품질 '+(o.score??'—')].join('\n'),
       u.requests+'건 · 실패 '+u.failures+'건\n'+(success?Math.round(u.millis/success)+' ms':'—'),
       u.tokens+' 토큰\n$'+u.usd.toFixed(6)+' · 미산정 '+u.missing
@@ -38,7 +38,7 @@ function renderProviders(rows) {
       };
       controls.append(b);
     }
-    if(row.active) button('연결 시험',async()=>{
+    if(row.active&&!row.unavailable) button('연결 시험',async()=>{
       const external=['openai','gemini'].includes(row.provider);
       if(!confirm(row.provider+' / '+row.model+'에 “Reply OK”를 보냅니다.'+(external?' 외부 전송 및 과금이 발생할 수 있습니다.':'')+' 진행할까요?'))return;
       try{
