@@ -45,6 +45,14 @@ pub fn router(state: AppState) -> Router {
 pub fn router_with_registry(state: AppState, registry: Registry) -> Router {
     let protected = Router::new()
         .route(
+            "/api/training",
+            get(crate::training::status).post(crate::training::start),
+        )
+        .route("/api/training/retry", post(crate::training::retry))
+        .layer(Extension(Arc::new(crate::training::Trainer::new(
+            state.runtime.id(),
+        ))))
+        .route(
             "/api/providers",
             get(crate::providers::management::list).post(crate::providers::management::change),
         )
@@ -68,6 +76,15 @@ pub fn router_with_registry(state: AppState, registry: Registry) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/app.js", get(app_js))
+        .route(
+            "/training.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/training.js"),
+                )
+            }),
+        )
         .route(
             "/providers.js",
             get(|| async {

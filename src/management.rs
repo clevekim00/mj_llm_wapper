@@ -56,7 +56,7 @@ impl Registry {
         }
         all
     }
-    fn edit(&self, local: &str, e: Edit) -> Result<(), &'static str> {
+    pub(crate) fn edit(&self, local: &str, e: Edit) -> Result<(), &'static str> {
         let id = format!("llm:{}", e.alias);
         if self.0.contains_key(&id) || id == "llm:auto" {
             return Err("예약된 별칭 또는 환경변수로 등록한 별칭입니다.");

@@ -82,7 +82,7 @@ def run():
     for epoch in range(args.epochs):
         rng.shuffle(examples)
         total = 0.
-        for ids, labels in examples:
+        for index, (ids, labels) in enumerate(examples, 1):
             optimizer.zero_grad(set_to_none=True)
             loss = model(input_ids=torch.tensor([ids], device=args.device),
                          labels=torch.tensor([labels], device=args.device), use_cache=False).loss
@@ -92,6 +92,7 @@ def run():
             nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
             optimizer.step()
             total += loss.item()
+            print("MJ_STEP " + json.dumps([epoch * len(examples) + index, epoch + 1, loss.item()]), flush=True)
         losses.append(total / len(examples))
         print(f"epoch={epoch+1} loss={losses[-1]:.6f}", flush=True)
     model.cpu().eval()
