@@ -316,6 +316,7 @@ pub fn print_help() {
     println!(
         "MJ Local LLM Hub\n\n\
          사용법:\n  \
+         mj-local-llm-hub train --base DIR --data FILE.jsonl --output NEW_DIR\n  \
          mj-local-llm-hub serve\n  \
          mj-local-llm-hub recommend [--json]\n  \
          mj-local-llm-hub install <모델 ID|runtime tag> [--yes] [--force]\n  \

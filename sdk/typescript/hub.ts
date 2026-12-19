@@ -4,6 +4,7 @@ export type Options = {
   allowExternal?: boolean
   group?: string
   strategy?: Strategy
+  failover?: boolean | string[]
 }
 export class Hub {
   private token: string
@@ -16,7 +17,7 @@ export class Hub {
       headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model, stream: false, messages: [{ role: 'user', content: prompt }],
-        metadata: { policy_profile: options.allowExternal ? 'external_allowed' : 'local_only',
+        metadata: { failover: options.failover, policy_profile: options.allowExternal ? 'external_allowed' : 'local_only',
           group: options.group, strategy: options.strategy ?? 'cost' }
       })
     })

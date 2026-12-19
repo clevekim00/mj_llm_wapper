@@ -274,52 +274,73 @@ pub(crate) async fn openai_chat_completions(
         .and_then(Value::as_u64)
         .unwrap_or(120_000)
         .clamp(100, 600_000);
-    let route = registry
-        .resolve(&requested_model, &request)
+    let plan = registry
+        .plan(&requested_model, &request)
         .map_err(runtime_openai_error)?;
-    let provider: &dyn crate::providers::ChatProvider =
-        match route.as_ref().and_then(|r| r.cloud.as_ref()) {
-            Some(c) => c,
-            None => &state.runtime,
-        };
-    if let Some(r) = &route {
-        request["model"] = json!(r.model);
-    }
     request.as_object_mut().unwrap().remove("metadata");
     let started = std::time::Instant::now();
-    let completion = tokio::time::timeout(
-        std::time::Duration::from_millis(timeout_ms),
-        provider.complete(&request),
-    )
-    .await
-    .unwrap_or_else(|_| {
-        Err(RuntimeError {
-            code: RuntimeErrorCode::RequestTimeout,
-            message: "model runtime request timed out".into(),
-        })
-    })
-    .and_then(|result| {
-        if let RuntimeCompletion::Json(body) = &result
-            && !streaming
-        {
-            validate_structured_output(&request, body).map_err(|_| RuntimeError {
-                code: RuntimeErrorCode::StructuredOutputInvalid,
-                message: "Invalid structured output".into(),
-            })?;
+    let mut attempts = 0;
+    let mut candidates = plan.iter();
+    let (route, provider, completion) = loop {
+        let route = candidates.next().unwrap().as_ref();
+        attempts += 1;
+        let remaining =
+            std::time::Duration::from_millis(timeout_ms).saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(runtime_openai_error(RuntimeError {
+                code: RuntimeErrorCode::RequestTimeout,
+                message: "Request deadline reached".into(),
+            }));
         }
-        Ok(result)
-    });
-    if !streaming && let Some(r) = &route {
-        registry.record(
-            r,
-            started.elapsed().as_millis() as u64,
-            match &completion {
-                Ok(RuntimeCompletion::Json(body)) => Some(body),
-                _ => None,
-            },
-        );
-    }
-    let completion = completion.map_err(runtime_openai_error)?;
+        let attempt_start = std::time::Instant::now();
+        let provider: &dyn crate::providers::ChatProvider =
+            match route.and_then(|r| r.cloud.as_ref()) {
+                Some(c) => c,
+                None => &state.runtime,
+            };
+        if let Some(r) = &route {
+            request["model"] = json!(r.model);
+        }
+
+        let completion = tokio::time::timeout(
+            remaining / (candidates.len() as u32 + 1),
+            provider.complete(&request),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            Err(RuntimeError {
+                code: RuntimeErrorCode::RequestTimeout,
+                message: "model runtime request timed out".into(),
+            })
+        })
+        .and_then(|result| {
+            if let RuntimeCompletion::Json(body) = &result
+                && !streaming
+            {
+                validate_structured_output(&request, body).map_err(|_| RuntimeError {
+                    code: RuntimeErrorCode::StructuredOutputInvalid,
+                    message: "Invalid structured output".into(),
+                })?;
+            }
+            Ok(result)
+        });
+        if !streaming && let Some(r) = &route {
+            registry.record(
+                r,
+                attempt_start.elapsed().as_millis() as u64,
+                match &completion {
+                    Ok(RuntimeCompletion::Json(body)) => Some(body),
+                    _ => None,
+                },
+            );
+        }
+        if candidates.len() > 0
+            && matches!(&completion,Err(e) if matches!(e.code,RuntimeErrorCode::RuntimeUnavailable|RuntimeErrorCode::RateLimited|RuntimeErrorCode::RequestTimeout))
+        {
+            continue;
+        }
+        break (route, provider, completion.map_err(runtime_openai_error)?);
+    };
     match (streaming, completion) {
         (true, RuntimeCompletion::Stream(stream)) => Ok(openai_stream_response(stream)),
         (false, RuntimeCompletion::Json(mut body)) => {
@@ -330,6 +351,7 @@ pub(crate) async fn openai_chat_completions(
                     body["mj"] = json!({});
                 }
                 body["mj"]["version"] = json!(r.version);
+                body["mj"]["attempts"] = json!(attempts);
             }
             let identity = provider.identity();
             let details = provider.details(request["model"].as_str().unwrap()).await;

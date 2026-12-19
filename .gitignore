@@ -4,3 +4,4 @@
 .DS_Store
 /.venv-embeddings/
 __pycache__/
+/.venv-train/

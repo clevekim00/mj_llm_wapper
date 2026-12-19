@@ -10,10 +10,10 @@ fun main() {
         check(client.chat("こんにちは") == Answer("안녕하세요", "mock", null))
     }
     val auto = LlmClient("llm:auto", false) { body ->
-        check(body.contains("translation") && body.contains("quality") && body.contains("local_only"))
+        check(body.contains("\"failover\":true") && body.contains("translation") && body.contains("quality") && body.contains("local_only"))
         200 to """{"choices":[{"message":{"content":"ok"}}]}"""
     }
-    check(auto.auto("hi", "translation", "quality").text == "ok")
+    check(auto.auto("hi", "translation", "quality", failover = true).text == "ok")
     val denied = LlmClient("llm:test", false) { 400 to """{"error":{"code":"invalid_request"}}""" }
     check((runCatching { denied.chat("x") }.exceptionOrNull() as HubException).code == "invalid_request")
     check(runCatching { LlmDriverManager.connect("https://example.com", "token") }.isFailure)

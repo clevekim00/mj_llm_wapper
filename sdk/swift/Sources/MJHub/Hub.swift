@@ -22,7 +22,7 @@ public struct Hub {
     }
 
     public func chat(_ model: String, _ prompt: String, allowExternal: Bool = false,
-                     group: String = "", strategy: String = "cost") async throws -> String {
+                     group: String = "", strategy: String = "cost", failover: Bool = false) async throws -> String {
         var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
         req.timeoutInterval = 130
         req.httpMethod = "POST"
@@ -31,7 +31,7 @@ public struct Hub {
         let body: [String: Any] = [
             "model": model, "stream": false, "messages": [["role": "user", "content": prompt]],
             "metadata": ["policy_profile": allowExternal ? "external_allowed" : "local_only",
-                         "group": group, "strategy": strategy]
+                         "group": group, "strategy": strategy, "failover": failover] as [String: Any]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: req, delegate: NoRedirect())

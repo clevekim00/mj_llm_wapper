@@ -21,6 +21,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
+    if std::env::args().nth(1).as_deref() == Some("train") {
+        let status = std::process::Command::new(
+            std::env::var_os("MJ_TRAIN_PYTHON").unwrap_or_else(|| "python3".into()),
+        )
+        .args(["-c", include_str!("../scripts/finetune.py")])
+        .args(std::env::args_os().skip(2))
+        .status()?;
+        if !status.success() {
+            return Err("Local training failed".into());
+        }
+        return Ok(());
+    }
     let command = cli::parse(std::env::args().skip(1))?;
     if command == Command::Help {
         cli::print_help();

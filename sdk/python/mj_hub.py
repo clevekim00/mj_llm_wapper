@@ -4,10 +4,10 @@ from http.client import HTTPConnection
 
 
 def chat(model, prompt, *, token, port=3210, allow_external=False,
-         group=None, strategy="cost"):
+         group=None, strategy="cost", failover=False):
     payload = {"model": model, "stream": False,
                "messages": [{"role": "user", "content": prompt}],
-               "metadata": {"group": group, "strategy": strategy,
+               "metadata": {"group": group, "failover": failover, "strategy": strategy,
                             "policy_profile": "external_allowed" if allow_external else "local_only"}}
     conn = HTTPConnection("127.0.0.1", port, timeout=130)
     try:

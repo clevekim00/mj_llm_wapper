@@ -158,6 +158,49 @@ impl Registry {
     pub fn models(&self) -> impl Iterator<Item = Value> + '_ {
         self.active().into_iter().map(|(id,r)|json!({"id":id,"object":"model","owned_by":r.provider,"mj":{"provider":r.provider,"version":r.version,"external":r.cloud.is_some(),"base_model":r.base_model,"target":r.model,"capabilities":{"chat_completions":true}}}))
     }
+    pub(crate) fn plan(&self, id: &str, req: &Value) -> Result<Vec<Option<Route>>, RuntimeError> {
+        let invalid = || {
+            error(
+                Code::InvalidRequest,
+                "Use failover=true for llm:auto or up to two explicit fallback aliases for non-streaming requests",
+            )
+        };
+        let Some(mode) = req.pointer("/metadata/failover") else {
+            return Ok(vec![self.resolve(id, req)?]);
+        };
+        if mode == false {
+            return Ok(vec![self.resolve(id, req)?]);
+        }
+        if req["stream"] == true
+            || !id.starts_with("llm:")
+            || req.pointer("/metadata/version").is_some()
+        {
+            return Err(invalid());
+        }
+        let mut candidates = if id == "llm:auto" && mode == true {
+            self.ranked(req)
+        } else {
+            let names = mode
+                .as_array()
+                .filter(|v| !v.is_empty() && v.len() <= 2)
+                .ok_or_else(invalid)?;
+            let mut routes = vec![self.resolve(id, req)?.ok_or_else(invalid)?];
+            for name in names {
+                let alias = name
+                    .as_str()
+                    .filter(|a| *a != "llm:auto")
+                    .ok_or_else(invalid)?;
+                routes.push(self.resolve(alias, req)?.ok_or_else(invalid)?);
+            }
+            routes
+        };
+        let mut seen = std::collections::HashSet::new();
+        candidates.retain(|r| seen.insert((r.provider.clone(), r.model.clone())));
+        if candidates.is_empty() {
+            return Err(invalid());
+        }
+        Ok(candidates.into_iter().take(3).map(Some).collect())
+    }
     pub fn resolve(&self, id: &str, request: &Value) -> Result<Option<Route>, RuntimeError> {
         if !id.starts_with("llm:") {
             return Ok(None);
@@ -233,6 +276,7 @@ impl ChatProvider for Cloud {
             let status = response.status().as_u16();
             return Err(error(
                 match status {
+                    500 | 502 | 503 => Code::RuntimeUnavailable,
                     429 => Code::RateLimited,
                     408 | 504 => Code::RequestTimeout,
                     400 | 422 => Code::InvalidRequest,
@@ -353,7 +397,71 @@ mod tests {
                     .unwrap(),
             ),
         };
-        let reg = Arc::new(reg);
+        let retry = json!({"model":"llm:a","messages":[{"role":"user","content":"hi"}],"metadata":{"policy_profile":"external_allowed","failover":["llm:b"]}});
+        assert!(
+            reg.plan("llm:a", &json!({"metadata":{"failover":["llm:b"]}}))
+                .is_err()
+        );
+        assert!(reg.plan("llm:a",&json!({"stream":true,"metadata":{"policy_profile":"external_allowed","failover":["llm:b"]}})).is_err());
+        let cloud = reg.0.get_mut("llm:a").unwrap().cloud.as_mut().unwrap();
+        let original = cloud.mock;
+        cloud.mock = Some(|_| {
+            axum::http::Response::builder()
+                .status(503)
+                .body(String::new())
+                .unwrap()
+                .into()
+        });
+        let mut reg = Arc::new(reg);
+        let response = crate::api::openai_chat_completions(
+            axum::Extension(reg.clone()),
+            axum::extract::State(state.clone()),
+            axum::Json(retry.clone()),
+        )
+        .await
+        .unwrap();
+        let result: Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(result["mj"]["provider"], "gemini");
+        assert_eq!(result["mj"]["attempts"], 2);
+        Arc::get_mut(&mut reg)
+            .unwrap()
+            .0
+            .get_mut("llm:a")
+            .unwrap()
+            .cloud
+            .as_mut()
+            .unwrap()
+            .mock = Some(|_| {
+            axum::http::Response::builder()
+                .status(401)
+                .body(String::new())
+                .unwrap()
+                .into()
+        });
+        assert!(
+            crate::api::openai_chat_completions(
+                axum::Extension(reg.clone()),
+                axum::extract::State(state.clone()),
+                axum::Json(retry)
+            )
+            .await
+            .is_err()
+        );
+        Arc::get_mut(&mut reg)
+            .unwrap()
+            .0
+            .get_mut("llm:a")
+            .unwrap()
+            .cloud
+            .as_mut()
+            .unwrap()
+            .mock = original;
+
         for (alias, provider) in [("llm:a", "openai"), ("llm:b", "gemini")] {
             let response=crate::api::openai_chat_completions(axum::Extension(reg.clone()), axum::extract::State(state.clone()), axum::Json(json!({"model":alias,"messages":[{"role":"user","content":"hi"}],"metadata":{"policy_profile":"external_allowed"}}))).await.unwrap();
             let body: Value = serde_json::from_slice(

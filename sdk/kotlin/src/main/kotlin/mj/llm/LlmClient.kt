@@ -40,13 +40,13 @@ class LlmClient internal constructor(
 
     fun chat(messages: List<Message>): Answer = execute(messages, emptyMap())
 
-    fun auto(prompt: String, group: String, strategy: String = "cost"): Answer {
+    fun auto(prompt: String, group: String, strategy: String = "cost", failover: Boolean = false): Answer {
         require(alias == "llm:auto" && group.isNotBlank())
         require(strategy in setOf("cost", "quality", "latency"))
-        return execute(listOf(Message("user", prompt)), mapOf("group" to group, "strategy" to strategy))
+        return execute(listOf(Message("user", prompt)), mapOf("group" to group, "strategy" to strategy, "failover" to failover))
     }
 
-    private fun execute(messages: List<Message>, routing: Map<String, String>): Answer {
+    private fun execute(messages: List<Message>, routing: Map<String, Any>): Answer {
         require(messages.isNotEmpty())
         val payload = mapOf(
             "model" to alias, "stream" to false, "messages" to messages,

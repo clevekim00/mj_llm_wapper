@@ -136,6 +136,14 @@ impl Registry {
         Ok(())
     }
     pub(super) fn auto(&self, req: &Value) -> Result<Route, RuntimeError> {
+        self.ranked(req).into_iter().next().ok_or_else(|| {
+            error(
+                Code::InvalidRequest,
+                "No eligible model for group and strategy",
+            )
+        })
+    }
+    pub(super) fn ranked(&self, req: &Value) -> Vec<Route> {
         let group = req
             .pointer("/metadata/group")
             .and_then(Value::as_str)
@@ -147,7 +155,8 @@ impl Registry {
             .unwrap_or("cost");
         let all = self.active();
         let c = self.1.lock().unwrap();
-        all.into_values()
+        let mut ranked: Vec<_> = all
+            .into_values()
             .filter(|r| {
                 !group.is_empty() && r.options.group == group && (external || r.cloud.is_none())
             })
@@ -167,14 +176,9 @@ impl Registry {
                 };
                 Some((rank, r))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, r)| r)
-            .ok_or_else(|| {
-                error(
-                    Code::InvalidRequest,
-                    "No eligible model for group and strategy",
-                )
-            })
+            .collect();
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        ranked.into_iter().map(|(_, r)| r).collect()
     }
     pub(crate) fn record(&self, r: &Route, ms: u64, body: Option<&Value>) {
         let mut c = self.1.lock().unwrap();
@@ -282,6 +286,11 @@ mod tests {
             json!({"action":"save","alias":"b","provider":"openai","model":"public","key":"secret-key","options":{"group":"translation","input":1,"output":2,"score":5}}),
         );
         assert!(!reg.snapshot().to_string().contains("secret-key"));
+        let mut plan = auto("cost", "external_allowed");
+        plan["metadata"]["failover"] = json!(true);
+        assert_eq!(reg.plan("llm:auto", &plan).unwrap().len(), 2);
+        plan["metadata"]["policy_profile"] = json!("local_only");
+        assert_eq!(reg.plan("llm:auto", &plan).unwrap().len(), 1);
         assert_eq!(reg.auto(&local).unwrap().model, "ja:v1");
         assert_eq!(
             reg.auto(&auto("cost", "external_allowed")).unwrap().model,
