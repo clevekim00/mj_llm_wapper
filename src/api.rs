@@ -272,6 +272,8 @@ pub(crate) async fn openai_chat_completions(
     Json(mut request): Json<Value>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     validate_openai_request(&request)?;
+    let context = crate::context::apply(&mut request)
+        .map_err(|msg| openai_error(StatusCode::BAD_REQUEST, "invalid_context", msg))?;
     let streaming = request
         .get("stream")
         .and_then(Value::as_bool)
@@ -297,6 +299,7 @@ pub(crate) async fn openai_chat_completions(
     request.as_object_mut().unwrap().remove("metadata");
     let started = std::time::Instant::now();
     let mut attempts = 0;
+    let muse = crate::muse::Muse::configured();
     let mut candidates = plan.iter();
     let (route, provider, completion) = loop {
         let route = candidates.next().unwrap().as_ref();
@@ -313,6 +316,7 @@ pub(crate) async fn openai_chat_completions(
         let provider: &dyn crate::providers::ChatProvider =
             match route.and_then(|r| r.cloud.as_ref()) {
                 Some(c) => c,
+                None if route.is_some_and(|r| r.provider == "muse") => &muse,
                 None => &state.runtime,
             };
         if let Some(r) = &route {
@@ -380,6 +384,11 @@ pub(crate) async fn openai_chat_completions(
                 started.elapsed().as_millis() as u64,
                 structured_mode.as_deref(),
             );
+            if let Some(stats) = context
+                && body["mj"].is_object()
+            {
+                body["mj"]["context"] = stats;
+            }
             if let Some(r) = route
                 && r.base_model.is_some()
                 && body["mj"].is_object()

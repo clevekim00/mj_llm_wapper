@@ -27,6 +27,14 @@
     <main>
       <section id="chat-view" class="view active">
         <header><div><p class="eyebrow">CHAT</p><h1>모델과 대화하기</h1><p id="route-note" aria-live="polite"></p></div><select id="model-select" aria-label="대화 모델"></select></header>
+        <details id="context-panel" hidden>
+          <summary>대화 문맥 설정</summary>
+          <label><input id="context-on" type="checkbox"> 최근 대화만 예산에 맞춰 보내기</label>
+          <label>최대 UTF-8 바이트 <input type="number" min="1" value="1024" id="context-budget"></label>
+          <label>용어 · 쉼표로 구분<input id="context-terms" type="text" placeholder="예: 先生 → 선생님"></label>
+          <label>요약<input id="context-summary" type="text" placeholder="항상 함께 보낼 배경 정보"></label>
+          <small id="context-report" role="status"></small>
+        </details>
         <div id="empty-state" class="empty-state"><div class="orb">✦</div><h2>무엇을 함께 해볼까요?</h2><p>모델 변경 시 새 대화가 시작됩니다. 별칭 대화는 최근 대화에 저장되지 않습니다.</p></div>
         <div id="messages" class="messages"></div>
         <form id="composer"><textarea id="prompt" rows="1" placeholder="메시지를 입력하세요" required></textarea><button id="send" type="submit">전송</button></form>
@@ -49,25 +57,29 @@
         <h2>그룹에서 대화 모델 선택</h2>
         <form id="auto-form">
           <input aria-label="자동 선택 그룹" name="group" required placeholder="그룹 이름">
-          <select name="strategy" aria-label="선택 기준"><option value="cost">낮은 단가 합계</option><option value="latency">짧은 평균 응답 시간</option><option value="quality">높은 평가 점수</option></select>
+          <select name="strategy" aria-label="선택 기준"><option value="hardware">장치 메모리</option><option value="cost">낮은 단가 합계</option><option value="latency">짧은 평균 응답 시간</option><option value="quality">높은 평가 점수</option></select>
+          <input aria-label="메모리 상한 GiB" name="limit" type="number" min="0.01" step="any" placeholder="메모리 상한 GiB">
+          <label><input type="checkbox" name="prefer">GPU 우선</label>
           <label><input type="checkbox" name="external">외부 모델도 비교</label>
           <button>선택 후 새 대화</button>
         </form>
         <h2>모델 연결 및 새 버전 등록</h2>
         <form id="provider-form" autocomplete="off">
           <label>별칭<input name="alias" required pattern="[a-zA-Z0-9_.\-]+" placeholder="translator"></label>
-          <label>공급자<select name="provider"><option>openai</option><option>gemini</option><option>mj-llm</option><option>ollama</option></select></label>
+          <label>공급자<select name="provider"><option>openai</option><option>gemini</option><option>mj-llm</option><option>ollama</option><option>muse</option></select></label>
           <label>기본 모델 ID<input name="model" required></label>
           <label>API 키<input type="password" name="key" autocomplete="new-password" placeholder="기존 키 또는 환경변수 사용"></label>
           <label>배포된 튜닝 모델 ID<input name="tuned"></label>
           <label>학습 데이터 이름 · 버전<input name="dataset" placeholder="ja-ko-v2"></label>
           <label>자동 선택 그룹<input name="group" placeholder="비우면 자동 선택 제외"></label>
+          <label>예상 최대 메모리 GiB<input type="number" min="0.01" step="any" name="peak_gb"></label>
+          <label>GPU 실행 확인<select name="gpu"><option value="false">미확인 또는 CPU</option><option value="true">GPU 사용 확인</option></select></label>
           <label>평가 점수 · 높을수록 우수<input type="number" step="any" name="score"></label>
           <label>입력 100만 토큰당 USD<input type="number" step="any" min="0" name="input"></label>
           <label>출력 100만 토큰당 USD<input type="number" step="any" min="0" name="output"></label>
           <button type="submit">새 버전으로 적용</button>
         </form>
-        <p>같은 별칭으로 저장하면 이전 버전과 키가 복원용으로 남습니다. 삭제하면 모든 버전을 제거합니다. 로컬은 현재 실행 중인 엔진만 선택하세요.</p>
+        <p>같은 별칭으로 저장하면 이전 버전과 키가 복원용으로 남습니다. 삭제하면 모든 버전을 제거합니다. Muse는 별도 로컬 서버를 사용합니다. mj-llm과 Ollama는 현재 실행 중인 엔진을 선택하세요.</p>
       </section>
       <section id="training-view" class="view">
         <header><div><p class="eyebrow">LORA · OLLAMA</p><h1>로컬 파인튜닝</h1>

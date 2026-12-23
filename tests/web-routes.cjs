@@ -41,9 +41,14 @@ vm.runInNewContext(code.replace(/load\(\);\s*$/, '')+';globalThis.store=state;',
   assert.equal(s.messages[1].content,'답변');
   s.routes[0].mj.external=false;
   select.change();
+  get('#context-on').checked=true;
+  get('#context-budget').value='512';
+  get('#context-terms').value='A=가,B=나';
   get('#prompt').value='second';
   await submit();
   assert.equal(calls[1][1].metadata.policy_profile,'local_only');
+  assert.equal(calls[1][1].metadata.context.glossary[1],'B=나');
+  assert.equal(calls[1][1].metadata.context.max_bytes,512);
   console.log('Web route checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

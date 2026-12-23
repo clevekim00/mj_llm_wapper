@@ -196,7 +196,7 @@ impl Registry {
                         }
                         r.unavailable = r.cloud.is_none();
                     } else {
-                        r.unavailable = r.provider != local;
+                        r.unavailable = r.provider != local && r.provider != "muse";
                     }
                 }
                 console.versions.insert(id, routes);

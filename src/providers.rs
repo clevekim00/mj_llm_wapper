@@ -124,6 +124,7 @@ impl Registry {
                     "GEMINI_API_KEY",
                     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                 )),
+                "muse" => None,
                 p if p == local => None,
                 _ => return Err("Unknown provider or inactive local runtime"),
             }

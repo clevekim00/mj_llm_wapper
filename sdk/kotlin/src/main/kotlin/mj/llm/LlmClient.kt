@@ -42,7 +42,7 @@ class LlmClient internal constructor(
 
     fun auto(prompt: String, group: String, strategy: String = "cost", failover: Boolean = false): Answer {
         require(alias == "llm:auto" && group.isNotBlank())
-        require(strategy in setOf("cost", "quality", "latency"))
+        require(strategy in setOf("cost", "quality", "latency", "hardware"))
         return execute(listOf(Message("user", prompt)), mapOf("group" to group, "strategy" to strategy, "failover" to failover))
     }
 

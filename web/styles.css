@@ -24,3 +24,7 @@ nav{flex-wrap:wrap}
 .train-panels button{background:var(--teal);color:white;border:0;border-radius:12px;padding:13px 18px;font-weight:650;cursor:pointer}
 .train-panels button:disabled{opacity:.5;cursor:wait}
 .train-panels progress{accent-color:var(--teal);width:100%}
+#context-panel{background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:16px;padding:14px;color:var(--ink)}
+#context-panel summary{cursor:pointer;font-weight:600}
+#context-panel label{display:block;font-size:14px;margin:10px 0}
+#context-panel input:not([type=checkbox]){width:100%;border:1px solid var(--line);border-radius:8px;padding:9px;margin-top:5px}

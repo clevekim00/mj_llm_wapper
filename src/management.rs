@@ -41,6 +41,8 @@ pub(crate) struct Edit {
 #[serde(default)]
 pub(super) struct Options {
     group: String,
+    peak_gb: Option<f64>,
+    gpu: bool,
     dataset: String,
     score: Option<f64>,
     input: Option<f64>,
@@ -81,10 +83,13 @@ impl Registry {
                 list.push(r);
             }
             "save" => {
-                if ![local, "openai", "gemini"].contains(&e.provider.as_str())
+                if ![local, "openai", "gemini", "muse"].contains(&e.provider.as_str())
                     || e.model.trim().is_empty()
                 {
                     return Err("공급자와 모델을 확인하세요.");
+                }
+                if e.options.peak_gb.is_some_and(|v| v <= 0.) {
+                    return Err("Expected positive peak memory");
                 }
                 if [e.options.input, e.options.output]
                     .into_iter()
@@ -153,6 +158,25 @@ impl Registry {
             .pointer("/metadata/strategy")
             .and_then(Value::as_str)
             .unwrap_or("cost");
+        let hw = if strategy == "hardware" {
+            let Some(total) = crate::device::detect(true).total_memory_bytes else {
+                return vec![];
+            };
+            let limit = match req.pointer("/metadata/max_memory_gb") {
+                None => f64::INFINITY,
+                Some(v) => match v.as_f64() {
+                    Some(n) if n > 0. => n,
+                    _ => return vec![],
+                },
+            };
+            Some((
+                (total as f64 / 1073741824.0 * 0.78).min(limit),
+                req.pointer("/metadata/prefer_gpu") == Some(&json!(true)),
+                crate::catalog::load_catalog().unwrap_or_default(),
+            ))
+        } else {
+            None
+        };
         let all = self.active();
         let c = self.1.lock().unwrap();
         let mut ranked: Vec<_> = all
@@ -163,6 +187,28 @@ impl Registry {
             .filter_map(|r| {
                 let u = c.usage.get(&r.version);
                 let rank = match strategy {
+                    "hardware" => {
+                        let (limit, prefer, catalog) = hw.as_ref()?;
+                        if r.cloud.is_some() {
+                            return None;
+                        }
+                        let peak = r.options.peak_gb.or_else(|| match r.provider.as_str() {
+                            "mj-llm" if r.model == crate::mj_llm::CHAT_MODEL => Some(2.),
+                            "ollama" => catalog
+                                .iter()
+                                .find(|m| m.runtime_model == r.model)
+                                .map(|m| m.estimated_peak_ram_bytes as f64 / 1073741824.),
+                            _ => None,
+                        })?;
+                        if peak <= 0. || peak > *limit {
+                            return None;
+                        }
+                        if *prefer && r.options.gpu {
+                            peak - *limit - 1.
+                        } else {
+                            peak
+                        }
+                    }
                     "cost" => r.options.input? + r.options.output?,
                     "latency" => {
                         let u = u?;
@@ -260,6 +306,22 @@ mod tests {
     fn edit(reg: &Registry, data: Value) {
         reg.edit("ollama", serde_json::from_value(data).unwrap())
             .unwrap()
+    }
+    #[test]
+    fn hardware_limits_and_gpu_preference() {
+        let reg = Registry::default();
+        for (a, peak, gpu) in [("small", 0.1, false), ("large", 0.2, true)] {
+            edit(
+                &reg,
+                json!({"action":"save","alias":a,"provider":"ollama","model":a,"options":{"group":"g","peak_gb":peak,"gpu":gpu}}),
+            );
+        }
+        let mut req = json!({"metadata":{"group":"g","strategy":"hardware","prefer_gpu":true}});
+        assert_eq!(reg.auto(&req).unwrap().model, "large");
+        req["metadata"]["max_memory_gb"] = json!(0.15);
+        assert_eq!(reg.auto(&req).unwrap().model, "small");
+        req["metadata"]["max_memory_gb"] = json!(0.05);
+        assert!(reg.auto(&req).is_err());
     }
     #[test]
     fn versions_policy_and_usage() {

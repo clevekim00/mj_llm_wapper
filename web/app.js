@@ -22,9 +22,13 @@ function renderDevice(status){const d=status.device;$("#device-cards").innerHTML
 function renderConversations(){$("#conversation-list").innerHTML=state.conversations.map(c=>`<button class="conversation" data-id="${c.id}">${escapeHtml(c.title)}</button>`).join('');$$('.conversation').forEach(button=>button.addEventListener('click',()=>openConversation(button.dataset.id)))}
 function openConversation(id){if(state.busy)return;const c=state.conversations.find(item=>item.id===id);if(!c)return;state.conversationId=c.id;state.messages=c.messages;$('#model-select').value=c.model;updateRoute();showView('chat');renderMessages()}
 function renderMessages(){const box=$('#messages');$('#empty-state').hidden=state.messages.length>0;box.innerHTML=state.messages.map(m=>`<div class="message ${m.role}">${escapeHtml(m.content)}</div>`).join('');box.scrollTop=box.scrollHeight}
-function newChat(){if(state.busy)return;state.conversationId=null;state.messages=[];renderMessages();$('#prompt').focus()}
+function newChat(){if(state.busy)return;
+  $('#context-on').checked=false;
+  $('#context-terms').value=$('#context-summary').value=$('#context-report').textContent='';
+state.conversationId=null;state.messages=[];renderMessages();$('#prompt').focus()}
 function updateRoute(){
   const route=state.routes.find(r=>r.id===$('#model-select').value);
+  $('#context-panel').hidden=!route;
   $('#route-note').textContent=route
     ? (route.mj.external?'외부 전송 · ':'로컬 · ')+route.mj.target+' · 이 탭에서만 유지'
     : '로컬 런타임';
@@ -39,8 +43,14 @@ async function send(event){
   const content=prompt.value.trim();
   if(!content)return;
   const route=state.routes.find(r=>r.id===model);
+  const context=route && $('#context-on').checked ? {
+    max_bytes:Number($('#context-budget').value),
+    glossary:$('#context-terms').value.split(',').map(s=>s.trim()).filter(Boolean),
+    summary:$('#context-summary').value.trim()
+  } : undefined;
+  if(context && (!Number.isSafeInteger(context.max_bytes)||context.max_bytes<1))return toast('문맥 예산을 양의 정수로 입력하세요.');
   if(route?.mj.external&&!window.confirm(
-    route.mj.provider+' ('+route.mj.target+')에 현재 대화 전체를 전송합니다. 요금이 발생할 수 있습니다. 계속할까요?'
+    route.mj.provider+' ('+route.mj.target+')에 '+(context?'선별한 대화와 용어·요약':'현재 대화 전체')+'를 전송합니다. 요금이 발생할 수 있습니다. 계속할까요?'
   ))return;
   state.busy=true;
   select.disabled=$('#send').disabled=true;
@@ -52,9 +62,12 @@ async function send(event){
     if(route){
       const response=await api('/v1/chat/completions',{method:'POST',body:JSON.stringify({
         model,stream:false,messages:state.messages.slice(0,-1),
-        metadata:{version:route.mj.version,policy_profile:route.mj.external?'external_allowed':'local_only'}
+        metadata:{context,version:route.mj.version,policy_profile:route.mj.external?'external_allowed':'local_only'}
       })});
-      const answer=(await response.json()).choices?.[0]?.message?.content;
+      const body=await response.json();
+      const stats=body.mj?.context;
+      $('#context-report').textContent=stats?('전송한 본문 '+stats.bytes+'바이트 · 이전 대화 '+stats.dropped_turns+'쌍 제외'):'';
+      const answer=body.choices?.[0]?.message?.content;
       if(typeof answer!=='string')throw new Error('텍스트 응답이 없습니다.');
       state.messages.at(-1).content=answer;
       renderMessages();

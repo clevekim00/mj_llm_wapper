@@ -91,8 +91,8 @@ updateKey();
 form.onsubmit=async event=>{
   event.preventDefault();
   const data=Object.fromEntries(new FormData(form));
-  const options={};
-  for(const k of ['group','dataset','score','input','output']){
+  const options={gpu:data.gpu==="true"};delete data.gpu;
+  for(const k of ['group','dataset','score','input','output','peak_gb']){
     options[k]=['group','dataset'].includes(k)?data[k].trim():data[k]===''?null:Number(data[k]);
     delete data[k];
   }
@@ -111,6 +111,10 @@ $('#auto-form').onsubmit=async event=>{
   const metadata={group:data.get('group').trim(),strategy:data.get('strategy'),
     policy_profile:data.has('external')?'external_allowed':'local_only'};
   try{
+    if(metadata.strategy==='hardware'){
+      if(data.get('limit'))metadata.max_memory_gb=Number(data.get('limit'));
+      metadata.prefer_gpu=data.has('prefer');
+    }
     const response=await api('/api/providers/preview',{method:'POST',body:JSON.stringify({metadata})});
     const {version}=await response.json();
     await load();

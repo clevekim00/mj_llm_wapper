@@ -1,4 +1,4 @@
-export type Strategy = 'cost' | 'quality' | 'latency'
+export type Strategy = 'cost' | 'quality' | 'latency' | 'hardware'
 export type Options = {
   port?: number
   allowExternal?: boolean

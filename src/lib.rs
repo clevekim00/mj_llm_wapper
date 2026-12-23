@@ -9,4 +9,6 @@ pub mod providers;
 pub mod runtime;
 pub mod store;
 
+mod context;
+mod muse;
 mod training;
